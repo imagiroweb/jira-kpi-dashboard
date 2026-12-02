@@ -83,7 +83,7 @@ export async function exportPersonalData(userId: string): Promise<Record<string,
     },
     performanceReviews: reviews.map((r) => {
       const cycle = cycleById.get(String(r.cycle));
-      const { _id, user: _user, cycle: _cycle, __v, ...content } = r as Record<string, unknown>;
+      const { _id, user: _user, cycle: _cycle, __v, ...content } = r as unknown as Record<string, unknown>;
       return {
         id: String(_id),
         cycle: cycle ? { label: cycle.label, startDate: cycle.startDate, endDate: cycle.endDate } : null,
