@@ -41,7 +41,7 @@ Frontend : la logique de calcul vit dans `frontend/src/domain/`, les composants 
 
 - Code, commentaires et documentation en français.
 - Toute nouvelle logique métier va dans `domain/` avec ses tests ; toute nouvelle route a son test de route.
-- Ne jamais committer de secrets (`.env`, `env.prod.template` sont ignorés).
+- Ne jamais committer de secrets (`.env`, `env.prod.template` sont ignorés ; `env.prod.example` ne contient que des valeurs vides ou fictives).
 - Une branche par tâche (`claude/<sujet>` pour Claude), PR vers `develop` (déployée en préprod sur `jira-kpi-preprod.imagiro.fr`), puis `develop` → `main` pour la prod. Revue humaine obligatoire avant tout merge.
 - Après chaque changement fonctionnel, mettre à jour la page concernée de `docs/` dans la même PR (rôle `documentaliste`).
 
@@ -136,7 +136,7 @@ Un incrément qui touche l'une d'elles déclenche toujours la revue `securite` :
 - Données personnelles et chiffrement : `personalDataService`, `retentionService`, `encryptionMigration`, `backend/src/infrastructure/crypto/**`, `backend/src/utils/logger.ts`.
 - Secrets et intégrations : `backend/src/infrastructure/(jira|monday|brevo|email)/**`, paramètres d'intégration, `organizationRoutes`, `costRoutes` (taux horaires).
 - Performance (évaluations, portée) : `backend/src/domain/performance/**`, `performanceRoutes`.
-- Toute nouvelle route, toute dépendance ajoutée, tout fichier Docker, `docker-compose*`, workflow GitHub ou `env.prod.template`.
+- Toute nouvelle route, toute dépendance ajoutée, tout fichier Docker, `docker-compose*`, workflow GitHub ou `env.prod.example`.
 
 ### Sécurité (spécifique au projet)
 
