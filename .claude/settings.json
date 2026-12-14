@@ -13,27 +13,17 @@
           }
         ]
       }
-    ],
-    "PreToolUse": [
-      {
-        "matcher": "Agent",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/agent-model-guard.cjs"
-          }
-        ]
-      }
-    ],
-    "SubagentStop": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/agent-usage-report.cjs"
-          }
-        ]
-      }
     ]
+  },
+  "extraKnownMarketplaces": {
+    "8aria": {
+      "source": {
+        "source": "github",
+        "repo": "imagiroweb/8Aria-nexus"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "8aria-nexus@8aria": true
   }
 }

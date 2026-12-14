@@ -2,6 +2,15 @@
 
 Tableau de bord KPI Jira (sprints, worklogs, épics, support, performance des équipes, point hebdo) enrichi par l'IA. Monorepo yarn 1 : `backend/` (Node 20, Express, Socket.io, MongoDB, Redis, TypeScript) et `frontend/` (React 18, Vite, TailwindCSS, Recharts, Zustand).
 
+## Documentation de référence
+
+- `SPECS.md` : vision, principes d'architecture, parcours et règles métier.
+- `DATA-MODEL.md` : modèle de données.
+- `docs/PLAN-ACTION.md` : milestones et backlog des user stories (issues GitHub `[US-xxx]`).
+- `docs/adr/` : décisions techniques (une décision = un ADR, reporté dans `SPECS.md` et `DATA-MODEL.md`).
+- `docs/` : documentation fonctionnelle par domaine (index : `docs/README.md`).
+- `docs/qa/` : plans de tests (`docs/qa/plans/`) et leur suivi.
+
 ## Commandes
 
 Depuis la racine :
@@ -34,52 +43,126 @@ Frontend : la logique de calcul vit dans `frontend/src/domain/`, les composants 
 - Toute nouvelle logique métier va dans `domain/` avec ses tests ; toute nouvelle route a son test de route.
 - Ne jamais committer de secrets (`.env`, `env.prod.template` sont ignorés).
 - Une branche par tâche (`claude/<sujet>` pour Claude), PR vers `develop` (déployée en préprod sur `jira-kpi-preprod.imagiro.fr`), puis `develop` → `main` pour la prod. Revue humaine obligatoire avant tout merge.
+- Après chaque changement fonctionnel, mettre à jour la page concernée de `docs/` dans la même PR (rôle `documentaliste`).
+
+## Profil SDLC
+
+Section lue par les rôles du plugin `8aria-nexus` : ils n'ont **aucune** connaissance du projet en dehors d'elle et de la documentation ci-dessus. Les rôles la citent sous la forme « Profil SDLC § <rubrique> ».
+
+### Branches
+
+- Branche d'intégration : `develop` (déployée en préprod à chaque push)
+- Flux : `develop` → `main` (production), sans branche `release`
+- Préfixes : `claude/` (sessions Claude), `feature/`, `fix/`, `fix/securite-`, `chore/`, `chore/deps-`, `docs/`
+
+### Commandes
+
+`<base>` désigne la référence de comparaison (`origin/develop` en général, `HEAD` pour un pre-commit). Monorepo yarn 1 sans outil de graphe : les contrôles portent sur `backend/` et `frontend/` entiers, la commande « paquets affectés » dit lesquels sont touchés.
+
+| Usage | Commande |
+|-------|----------|
+| installer | `yarn install:all` (+ `yarn --cwd e2e install --frozen-lockfile` pour les E2E) |
+| contrôles statiques (affecté) | `yarn lint && yarn --cwd frontend typecheck && yarn --cwd backend build` |
+| tests + couverture (affecté) | `yarn --cwd backend test:coverage --coverageReporters=json-summary --coverageReporters=text` (si `backend/` touché) ; `yarn --cwd frontend test --coverage` (si `frontend/` touché) |
+| contrôles complets (affecté) | `yarn lint && yarn --cwd frontend typecheck && yarn test` |
+| E2E | `yarn --cwd e2e test` (cible `E2E_BASE_URL`, défaut `http://localhost:3000`) |
+| non-régression (TNR) | `yarn test` en local ; en préprod, `.github/workflows/e2e-preprod.yml` après chaque push sur `develop` (un échec ouvre une issue `non-regression`) |
+| paquets affectés | `git diff --name-only <base>...HEAD \| cut -d/ -f1 \| sort -u` |
+| audit des dépendances | `yarn --cwd backend audit --groups dependencies` ; `yarn --cwd frontend audit --groups dependencies` |
+
+### Couverture
+
+- Seuil : 80 % des lignes, 70 % des branches et 80 % des fonctions sur le back-end (`backend/jest.config.js`) ; le front-end est mesuré sans seuil.
+- Synthèse lue par le testeur : `backend/coverage/coverage-summary.json`, `frontend/coverage/coverage-summary.json`.
+- Bloquant en CI : non (la CI lance `yarn test` sans couverture) ; le testeur vérifie le seuil back-end en local.
+
+### Architecture
+
+Règles que `developpeur`, `review-archi` et `reviewer` font respecter :
+
+- Back-end DDD : `backend/src/domain/` ne contient que des règles pures sans I/O, chaque fichier avec son `.test.ts` voisin ; `application/` orchestre (services, use cases, DTO) ; `infrastructure/` porte les clients externes (Jira, Monday, Brevo, Microsoft, email), le cache et le conteneur d'injection (`Container.ts`) ; `routes/` reste fin et délègue.
+- Toute nouvelle route a son test supertest (`backend/docs/testing-routes.md`) et passe par `authMiddleware` et `requirePage` sauf route publique justifiée.
+- Front-end : la logique de calcul vit dans `frontend/src/domain/` (testée), les composants dans `src/components/`, l'état global dans `src/store/useStore.ts`, les appels API dans `src/services/` ; aucun appel HTTP depuis un composant.
+- Les calculs de KPI se font dans `domain/` (back ou front), jamais dans les routes ni dans le JSX.
+- Pas de nouvelle dépendance sans justification dans la PR ; versions verrouillées par `yarn.lock`.
+
+### Invariants critiques
+
+Règles dont la violation est toujours **bloquante** ; `qa` en tire des cas de test, `securite` et `review-archi` les vérifient à chaque incrément :
+
+- Contrôle d'accès côté API : chaque route protégée revérifie en base le compte actif, la version de session et les droits de page du rôle (`requirePage`) ; l'interface ne fait jamais foi. Un test de route couvre le refus (401 sans session, 403 sans la page).
+- Super admin jamais attribué automatiquement (ni par SSO, ni par invitation, ni par semis des rôles).
+- Organisation : un compte n'agit que dans son organisation ; SSO Microsoft limité aux tenants et domaines autorisés d'une organisation active.
+- Données personnelles : aucune dans les logs (`backend/src/utils/noPersonalDataInLogs.test.ts`) ; textes libres de performance, taux horaires et secrets d'intégration chiffrés en base ; les secrets ne sont jamais renvoyés par l'API ; export, anonymisation et rétention RGPD préservés.
+- Performance : la portée de lecture suit `performanceScope` (manager / équipe / accès global) ; aucune donnée d'un collaborateur hors portée.
+- Révocation des sessions lors d'un changement de rôle, d'une désactivation, d'un reset de mot de passe ou d'une anonymisation.
+
+### Rôles utilisateurs
+
+Voir `docs/utilisateurs-roles-authentification.md`. Les droits sont des pages visibles par rôle (dashboard, users, support, epics, marketing, produit, pointHebdo, gestionUtilisateurs, performance, performanceDashboard, couts, wip), plus l'indicateur `performanceGlobalAccess`.
+
+- Sans rôle : dashboard et performance.
+- Utilisateur : idem.
+- Dev : + support, pointHebdo, wip.
+- PO : + users, epics, pointHebdo, wip.
+- Product : + produit, pointHebdo.
+- Marketing : + marketing.
+- Rôle personnalisé : pages cochées par un super admin.
+- Super admin : toutes les pages, administration des comptes, rôles, rétention, intégrations et réglages WIP.
+
+### Interface et design system
+
+- Design system : pas de design system formalisé ; TailwindCSS (`frontend/tailwind.config.js`) et graphiques Recharts.
+- Règles : réutiliser les composants existants de `frontend/src/components/` et les couleurs et espacements du thème Tailwind ; pas de couleur en dur hors thème ; textes en français ; contraste et navigation clavier respectés.
+- Paquet de tokens : sans objet.
+
+### Routage des revues
+
+Revues lancées par l'orchestrateur après un testeur vert, selon les chemins touchés par le diff :
+
+| Revue | Quand |
+|-------|-------|
+| `review-conformite` | toujours |
+| `review-qualite` | code applicatif touché (`backend/src/**`, `frontend/src/**`) et diff > ~30 lignes hors tests |
+| `review-archi` | `backend/src/domain/**`, `backend/src/infrastructure/**`, `backend/src/middleware/**`, `backend/src/config/**`, manifestes de dépendances (`package.json`, `yarn.lock`), config de build (`tsconfig*.json`, `vite.config.ts`, `jest.config.js`, `Dockerfile`, `docker-compose*.yml`), `.github/workflows/**`, `docs/adr/**` |
+| `review-ui` | `frontend/src/components/**`, `frontend/src/contexts/**`, `frontend/src/App.tsx`, `frontend/tailwind.config.js`, `frontend/src/index.css` |
+| `securite` | incrément sensible (rubrique suivante) |
+
+### Zones sensibles
+
+Un incrément qui touche l'une d'elles déclenche toujours la revue `securite` :
+
+- Authentification, sessions et droits : `backend/src/middleware/**`, `backend/src/application/services/AuthService.ts`, `backend/src/routes/authRoutes.ts`, `backend/src/infrastructure/microsoft/**`, rôles et pages (`requirePage`, `wipPageAccess`).
+- Données personnelles et chiffrement : `personalDataService`, `retentionService`, `encryptionMigration`, `backend/src/infrastructure/crypto/**`, `backend/src/utils/logger.ts`.
+- Secrets et intégrations : `backend/src/infrastructure/(jira|monday|brevo|email)/**`, paramètres d'intégration, `organizationRoutes`, `costRoutes` (taux horaires).
+- Performance (évaluations, portée) : `backend/src/domain/performance/**`, `performanceRoutes`.
+- Toute nouvelle route, toute dépendance ajoutée, tout fichier Docker, `docker-compose*`, workflow GitHub ou `env.prod.template`.
+
+### Sécurité (spécifique au projet)
+
+Points que `securite` ajoute à sa grille générique :
+
+- Jetons Jira, Monday, Brevo et Microsoft : jamais côté client ni dans les logs (`sanitizeMicrosoftAccessToken`), jamais renvoyés par l'API.
+- Limitation de débit conservée sur connexion, reset, SSO, invitations et API globale (`rateLimits.ts`) ; contrôle d'origine (`originCheck.ts`) sur les requêtes à état.
+- Réponses identiques que l'email existe ou non (mot de passe oublié) ; liens d'invitation (72 h) et de reset (1 h) à usage unique.
+- Socket.io : connexion authentifiée et diffusion limitée aux données autorisées pour l'utilisateur.
+- Imports de fichiers (Excel) : taille et type contrôlés, aucune formule exécutée.
+
+### Validation
+
+- Validation des rapports finaux (✋ correctifs, fin d'US) : `artefact`.
+
+### Aikido
+
+- Nom du dépôt pour `aikido_scan_paths` : jira-kpi-dashboard.
 
 ## Workflow agentique
 
-La chaîne de travail est **Documentation → Analyse → Plan de tests → Dev → Sécurité → Review → Non-régression** :
+Ce dépôt utilise le plugin **8aria-nexus** (activé dans `.claude/settings.json`) : `/8aria-nexus:orchestrateur <US-xxx>` pilote une US, un bug ou une tâche technique de bout en bout (analyste → ✋ spec → qa → developpeur ↔ testeur → revues → ✋ correctifs → PR brouillon → documentaliste) ; `/8aria-nexus:orchestrateur aikido` lance un triage de sécurité. Les rôles, leurs niveaux de modèle, les hooks (garde-fou de modèle, relevé des tokens dans `.claude/logs/usage.jsonl`) et les règles de frugalité sont ceux du plugin, qui fait foi : pas de surcharge locale dans `.claude/agents/`.
 
-1. **documentaliste** (`.claude/agents/documentaliste.md`) maintient la documentation fonctionnelle dans `docs/` à partir du code.
-2. **analyste-metier** (`.claude/agents/analyste-metier.md`) cadre un besoin avec l'utilisateur en lisant **uniquement** `docs/`, puis rédige une spec (user stories + critères d'acceptation) dans une issue GitHub.
-3. **qa** (`.claude/agents/qa.md`) écrit le plan de tests et les cas d'usage de la spec dans `docs/qa/plans/`.
-4. La session principale (Dev) implémente la spec validée avec les tests du plan et ouvre une PR.
-5. **securite** (`.claude/agents/securite.md`) audite la PR (failles, secrets, dépendances, contrôle d'accès) et propose des correctifs numérotés. Il ne modifie rien : la session principale n'applique que les correctifs validés par un humain, avec leur test.
-6. **reviewer** (`.claude/agents/reviewer.md`) relit la PR contre la spec et le plan de tests avant la revue humaine.
-7. Après le déploiement en préprod (push sur `develop`), `.github/workflows/e2e-preprod.yml` lance la non-régression Playwright (`e2e/`). En cas d'échec, une issue `non-regression` est ouverte et l'agent **qa** l'analyse.
-
-Après chaque changement fonctionnel, mettre à jour la page concernée de `docs/` dans la même PR (ou déléguer au documentaliste).
-
-### Modèles imposés par niveau
-
-Chaque rôle a un **niveau** de modèle. Il tourne sur le modèle par défaut de ce niveau ou sur un équivalent de capacité et d'effort comparables, pour ne pas dépendre d'un seul modèle ni d'un seul fournisseur. Les niveaux et leurs équivalents sont dans `.claude/model-tiers.json`.
-
-| Rôle | Niveau | Par défaut | Équivalents acceptés (Cursor) |
-|---|---|---|---|
-| analyste-metier, securite, reviewer | raisonnement | Opus (`claude-opus-5-5`) | `gpt-5.6-sol`, `gemini-4-argon` (effort ≥ high), `grok-4.7` (effort ≥ high) |
-| documentaliste, qa | exécution | Sonnet (`claude-sonnet-5-5`) | `gpt-5.6-terra`, `gemini-3.8-flash` (effort ≥ high), `composer-2.5` |
-| session principale (Dev) | exécution | Sonnet (`model` de `.claude/settings.json`) | idem |
-| routines (triage, veille PR, dépendances) | routine | Haiku (`claude-haiku-5-5`) | `gemini-3.8-flash` |
-
-- Le niveau d'un rôle se déduit du `model:` de l'en-tête de `.claude/agents/<rôle>.md`. Le hook `PreToolUse` `.claude/hooks/agent-model-guard.cjs` refuse tout lancement d'un rôle sur un modèle d'un autre niveau (paramètre `model` de l'appel, ou `CLAUDE_CODE_SUBAGENT_MODEL_FORCE`). Une autre version de la même famille Claude (par exemple une future Sonnet) reste acceptée.
-- Les variantes « fast » (prix doublé) sont refusées, ainsi qu'un équivalent lancé sous son effort minimal quand l'effort est connu.
-- Pour changer les équivalents, modifier `.claude/model-tiers.json`, puis relancer `node scripts/sync-cursor-agents.cjs`.
-- À la fin de chaque sous-agent, le hook `SubagentStop` `.claude/hooks/agent-usage-report.cjs` affiche le modèle réellement utilisé et les tokens consommés, signale un modèle hors niveau ou un équivalent utilisé (bascule à noter) et ajoute une ligne à `.claude/logs/usage.jsonl` (non versionné). La session principale reprend cette ligne d'usage dans son compte rendu.
-- Le modèle de la session principale est un choix initial : `/model` permet d'en changer pour une tâche qui le justifie.
-
-### Économie de contexte
-
-- Une tâche par session : `/clear` dès qu'on passe à une autre tâche, `/compact` quand une session devient longue. La compaction automatique se déclenche à 70 % de la fenêtre (`CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` dans `.claude/settings.json`).
-- Déléguer aux rôles les lectures larges (documentation, audit, revue) : chaque sous-agent part d'un contexte vide et ne renvoie que son rapport.
-- Ne pas recharger dans la session ce qu'un rapport résume déjà.
+- Après le déploiement en préprod, un échec de `.github/workflows/e2e-preprod.yml` ouvre une issue `non-regression`, analysée par le rôle `qa`.
+- Une tâche par session : `/clear` entre deux US. La compaction automatique se déclenche à 70 % de la fenêtre (`CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` dans `.claude/settings.json`).
 
 ### Avec Cursor
 
-Cursor charge ce fichier via `.cursor/rules/projet.mdc`.
-
-- **Sous-agents (modèle imposé)** : `.cursor/agents/<rôle>.md` est généré depuis `.claude/agents/` par `node scripts/sync-cursor-agents.cjs`, avec l'identifiant Cursor par défaut du niveau (`claude-opus-5-5`, `claude-sonnet-5-5`) et, en commentaire, les équivalents acceptés, et `readonly: true` pour les rôles sans écriture. Lancer un rôle en sous-agent (par exemple « utilise le sous-agent securite ») pour que son modèle soit appliqué. Relancer le script après toute modification d'un rôle ; la CI vérifie que la copie est à jour.
-- **Contrôle** : le hook `.cursor/hooks.json` accepte le modèle par défaut du niveau ou un équivalent, bloque tout autre modèle (par exemple une bascule de Cursor vers un modèle plus faible pour cause de quota) et note chaque démarrage, avec le niveau et l'équivalent éventuel, dans `.cursor/logs/usage.jsonl`.
-- **Usage** : Cursor ne donne pas les tokens à l'agent ; ils sont dans le tableau de bord https://cursor.com/dashboard/usage, ligne par modèle.
-- **Règles** : `@analyste-metier`, `@documentaliste`, `@qa`, `@securite` et `@reviewer` restent disponibles, mais une règle utilise le modèle choisi dans le chat : en choisir un du niveau du rôle.
-- **Contexte** : un nouveau chat par tâche.
-
-Les fichiers `.claude/agents/*.md` restent la source unique des rôles.
+Cursor ne lit pas les plugins Claude Code : `.cursor/agents`, `.cursor/rules`, `.cursor/hooks.json` et `.cursor/config/model-tiers.json` sont générés par le plugin. Depuis la racine, `node <plugin>/scripts/sync-cursor.cjs` (à relancer après chaque mise à jour du plugin ; `--check` pour vérifier). Cursor charge ce fichier via `.cursor/rules/projet.mdc` ; lancer les rôles en sous-agents pour que leur niveau de modèle s'applique.

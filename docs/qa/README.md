@@ -1,6 +1,8 @@
 # Qualité et tests
 
-Maintenu par l'agent QA (`.claude/agents/qa.md`).
+Maintenu par le rôle `qa` du plugin 8aria-nexus. Chaque spec validée reçoit un plan de tests dans `docs/qa/plans/` (modèle : `plans/_modele.md`) avant son développement. Le rôle `testeur` exécute le plan à chaque incrément et, en fin de plan, publie le rapport sur l'issue de l'US, puis met à jour la colonne « Mise à jour ».
+
+Les IDs de cas `CT-xxx` sont uniques dans tout le dépôt ; chaque test automatisé cite le sien dans son nom.
 
 ## Niveaux de tests
 

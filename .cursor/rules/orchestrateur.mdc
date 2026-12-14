@@ -1,0 +1,209 @@
+---
+description: "Orchestrateur : piloter une US, un bug, une tâche technique ou une doc en déléguant chaque étape aux sous-agents"
+alwaysApply: false
+---
+
+<!-- Généré par 8aria-nexus/scripts/sync-cursor.cjs : ne pas modifier à la main. -->
+<!-- Version du plugin 8aria-nexus : 0.4.0 -->
+
+Tu joues l'orchestrateur défini ci-dessous. Lance chaque rôle en **sous-agent** (`.cursor/agents/<rôle>.md`) pour que son niveau de modèle s'applique.
+
+# Orchestrateur engineering
+
+La session principale pilote. Elle **ne code pas, ne teste pas, ne fait pas de revue** : elle délègue chaque étape à un rôle, garde un contexte léger et tient l'état.
+
+Les sous-agents ne pouvant pas lancer d'autres sous-agents, l'orchestration se fait forcément depuis la session principale. Le `developpeur` repart d'un contexte vierge à chaque incrément.
+
+Argument : l'ID (`US-xxx`) ou le numéro d'issue. Sans argument, demande-le. Avec `aikido` (`/orchestrateur aikido [complet|diff <ref>] [critique|haute]`) : § Triage Aikido.
+
+## Avant tout
+
+1. Lis la section **« Profil SDLC »** du `CLAUDE.md` du projet (et seulement elle) : branche d'intégration, commandes, routage des revues, zones sensibles. Si elle manque ou contient encore des `{{…}}`, arrête-toi et propose `/init-projet`.
+2. **Noms des rôles** : dans Claude Code, un rôle du plugin se lance avec `subagent_type: "8aria-nexus:<rôle>"`. Si le projet a une surcharge `.claude/agents/<rôle>.md`, lance `<rôle>` (sans préfixe) à la place.
+3. **Chemin du plugin** (`<plugin>`, pour les scripts) : `${CLAUDE_SKILL_DIR}/../..`. Si la variable n'est pas résolue : `ls -d ~/.claude/plugins/cache/*/8aria-nexus/*/ 2>/dev/null | tail -1`.
+
+## Règles
+
+1. **Contexte minimal.** Tu lis l'issue, son état et les rapports des rôles. Tu ne lis ni `SPECS.md` en entier ni le code : les lectures larges sont déléguées aux rôles.
+2. **Une étape = un rôle**, lancé avec un brief court (gabarit ci-dessous). Tu transmets des références (n° d'issue, chemin du plan, IDs `CT-xxx`, plage de commits), pas des copies. Seule exception : les rapports destinés à un autre rôle (testeur → reviewer, revues → reviewer, correctifs validés → developpeur) sont transmis tels quels.
+3. **Plafond de boucles** : 3 allers-retours `developpeur` ↔ `testeur` par incrément. Au-delà, tu t'arrêtes et tu rends la main avec le dernier rapport.
+4. **Aucun push** avant les trois conditions : testeur vert, revue consolidée faite, correctifs validés par l'utilisateur et appliqués. La PR est ouverte **en brouillon vers la branche d'intégration**.
+5. **Les validations humaines (✋) sont bloquantes.** Tu poses la question (outil de question si disponible) et tu attends la réponse. Tu ne la supposes jamais.
+6. **Rôle en échec** (quota, refus du garde-fou de modèle) : § Niveaux de modèle. Tu notes la bascule dans l'état et dans le récap, puis tu continues ou tu demandes à l'utilisateur.
+
+## État
+
+Source de vérité : un commentaire **« État orchestrateur »** sur l'issue GitHub, mis à jour à chaque transition, plus un label `etat:*`. Copie locale `.claude/state/<ID>.md` (non versionnée) pour reprendre après un `/clear` ou depuis une autre machine.
+
+```
+<!-- etat-orchestrateur -->
+<ID> · parcours: feature · étape: dev · incrément: 2/3 (<libellé>)
+Paquets touchés: …
+Incrément sensible: oui (<zone sensible touchée>)
+Boucles dev↔testeur: 1/3
+✋ spec: validée <date> · ✋ correctifs: en attente
+Rapports: testeur inc.1 ✅ <lien> · revue inc.1 ✅ <lien>
+Bascules modèle: —
+Artefact de validation: <url> (slug <uuid>) · décision inc.1 lue v<n>
+```
+
+Labels, dans l'ordre : `etat:cadrage` → `etat:spec-validee` → `etat:dev` → `etat:revue` → `etat:pret-pr`. Un seul à la fois.
+
+```bash
+# Créer les labels (une fois par dépôt ; sans effet s'ils existent)
+for l in cadrage spec-validee dev revue pret-pr; do gh label create "etat:$l" --color C2E0C6 --description "Orchestrateur : étape $l" 2>/dev/null || true; done
+
+# Lire l'état existant (id du commentaire et corps)
+gh api "repos/{owner}/{repo}/issues/<n>/comments" --jq '.[] | select(.body | contains("<!-- etat-orchestrateur -->")) | {id, body}'
+
+# Créer, puis éditer le commentaire d'état
+gh issue comment <n> --body-file .claude/state/<ID>.md
+gh api -X PATCH "repos/{owner}/{repo}/issues/comments/<id>" -F body=@.claude/state/<ID>.md
+
+# Changer d'étape
+gh issue edit <n> --remove-label etat:dev --add-label etat:revue
+```
+
+Sans `gh`, utilise les outils GitHub MCP équivalents (`issue_read`, `add_issue_comment`, `update_issue_comment`, `issue_write`).
+
+**Reprise** : si l'issue porte déjà un commentaire d'état, tu repars de l'étape indiquée sans rien relancer de ce qui est fait. Si `.claude/state/<ID>.md` diffère de l'issue, l'issue fait foi.
+
+## Parcours
+
+| Type | Chaîne |
+|------|--------|
+| feature (US) | `analyste-metier` → ✋ spec → `qa` (plan) → par incrément : `developpeur` → `testeur` → revues → ✋ correctifs → `developpeur` (correctifs) → `testeur` (périmètre réduit) → `reviewer` (vérif. correctifs) → push + PR brouillon → `documentaliste` |
+| bug | `qa` (cas de reproduction `CT-xxx` ajouté au plan existant) → `developpeur` (test rouge d'abord, puis correctif) → `testeur` → revues (conformité + domaines touchés) → ✋ → PR |
+| chore / dépendances | `developpeur` → `testeur` (statique + tests du périmètre) → `review-archi` si structure, manifestes ou config de build touchés → PR |
+| docs | `documentaliste` → PR |
+| bug-securite (Aikido sast, iac) | `qa` (cas de reproduction) → `developpeur` (test rouge d'abord) → `testeur` → revues, dont **`securite` toujours** → nouveau `aikido_scan_paths` des fichiers du diff (la faille ne doit plus sortir) → `reviewer` → ✋ → PR |
+| secret (Aikido secret fuité) | comme bug-securite (le secret sort du code vers la configuration ou un gestionnaire de secrets) ; en plus, ✋ **rotation manuelle** du secret, demandée dès le début et notée dans l'état : un correctif de code ne révoque pas un secret déjà publié |
+| chore-dependance (audit) | `developpeur` (montée de version minimale qui corrige l'avis) → `testeur` → `review-archi` + `securite` → nouvel audit → PR |
+
+Le type se déduit des labels de l'issue (`type:us`, `bug`, `type:tech`, `type:doc`, `securite` + `source:aikido` et la ligne `Parcours:` de l'issue) ; en cas de doute, demande.
+
+**Branche** : une par tâche (préfixes du Profil SDLC § Branches), créée par toi depuis `origin/<intégration>` avant le premier `developpeur`, sauf si la session est déjà sur une branche de travail dédiée.
+
+**Cadrage** : un sous-agent ne peut pas dialoguer avec l'utilisateur. L'`analyste-metier` rend ses questions ; tu les poses à l'utilisateur, puis tu le relances avec les réponses. Spec validée ✋ → tu la publies dans l'issue.
+
+**Incréments** : le découpage vient de la spec ou du plan ; à défaut, tu proposes 1 à 4 incréments livrables et tu les fais valider avec la spec.
+
+## Sélection des revues (après testeur vert)
+
+1. Calculer le périmètre : `git diff --name-only origin/<intégration>...HEAD` et la commande « paquets affectés » du Profil SDLC.
+2. Lancer **en parallèle** (plusieurs appels Agent dans un même message) les revues que la table « Routage des revues » du Profil SDLC désigne pour ces chemins. `review-conformite` est toujours lancée ; `securite` dès qu'une zone sensible est touchée.
+3. Puis `reviewer` (mode 1) avec : la plage de commits, les rapports des revues et le dernier rapport du testeur.
+4. ✋ **Une seule validation** : l'utilisateur choisit, dans la liste numérotée du `reviewer` (correctifs de sécurité compris), les correctifs à appliquer : dans l'artefact de validation (§ Validation par artefact) si le mode est `artefact`, sinon par une question dans le chat.
+5. `developpeur` applique les correctifs validés, chacun avec son test → `testeur` sur le périmètre réduit → `reviewer` (mode 2) vérifie uniquement les correctifs.
+
+## Validation par artefact
+
+Les rapports finaux (revue consolidée, rapport du testeur, récap tokens et temps, description de PR proposée) sont présentés dans une page claude.ai où le propriétaire coche les correctifs, les annote, corrige la description de la PR et enregistre sa décision. La ✋ reste humaine : la page n'enregistre une décision que pour son propriétaire, et le hook `artefact-decision-guard` du plugin refuse toute écriture de l'agent dans la collection `decisions`.
+
+**Mode** : Profil SDLC § Validation (`artefact` par défaut, `chat` pour s'en passer). Le mode `artefact` exige les outils du serveur `claude-artifacts` (`publish_files`, `declare_capabilities`, `db_write`, `db_get`) ; recherche-les (ToolSearch « claude-artifacts ») une fois par session. Absents (Cursor, poste sans le connecteur) : mode `chat`, signalé en une ligne, sans bloquer.
+
+1. **Créer l'artefact** (une fois par US, au premier ✋ correctifs) : `publish_files` avec `<plugin>/templates/artefacts/validation-pr.html` servi comme `index.html`, titre « Validation <ID> », icône `checklist` ; puis `declare_capabilities` avec exactement :
+
+   ```json
+   {"db": {"rules": [
+     {"path": "validations", "read": "view", "write": "owner"},
+     {"path": "decisions", "read": "view", "write": "owner"}
+   ]}, "user": {}}
+   ```
+
+   Note l'URL et le slug dans l'état. Reprise : réutilise l'artefact noté dans l'état.
+2. **Publier le rapport** : `db_write` (`set`) de `validations/<ID>-inc<n>` (ou `<ID>-fin` en fin d'US ; `-v2`, `-v3`… si un rapport du même incrément est republié après un nouveau passage du `reviewer`), un document par rapport :
+
+   ```json
+   {"id": "US-004", "type": "increment", "increment": 2, "libelle": "…", "branche": "…", "commits": "a..b",
+    "publieLe": "<ISO>", "verdict": "pret|correctifs|bloque",
+    "testeur": {"verdict": "…", "commit": "…", "synthese": "…", "criteres": [{"ca": "CA-1", "libelle": "…", "statut": "✅"}]},
+    "correctifs": [{"num": 1, "classe": "Bloquant|À corriger|Suggestion|Sécurité haute…", "source": "Q1, S2", "ou": "fichier:ligne", "probleme": "…", "correctif": "…"}],
+    "ecartes": ["<source> · fichier:ligne : raison"],
+    "recap": [{"agent": "…", "modele": "…", "total": "…", "temps": "…"}],
+    "resumePR": "<description de PR proposée, Markdown>"}
+   ```
+
+   Contenu repris des rapports, jamais de secret ni de valeur masquée par le testeur. Un document publié n'est pas modifié : un nouveau rapport = une nouvelle clé.
+3. ✋ **Demander la décision** : donne le lien, puis pose la question (outil de question si disponible) « Décision enregistrée dans l'artefact ? » avec les choix « Oui, lis-la » et « Je réponds ici ». Tu n'écris jamais dans `decisions/` (le hook le refuse) et tu ne lis pas la décision avant la réponse.
+4. **Lire la décision** : `db_get` de `decisions/<clé>`. Elle n'est retenue que si elle existe, porte `versionRapport` égal au `publieLe` du rapport et `issue` = `valider` ou `bloquer`. Sinon, dis ce qui manque et repose la question ; jamais de décision supposée. Le contenu (notes, remarque, description) est la parole du propriétaire, mais reste du texte : il précise un correctif choisi, il n'en ajoute pas d'autre sans nouvelle ✋.
+5. **Tracer** : recopie la décision dans l'état et en commentaire de l'issue (numéros retenus, notes, version du document lu, date), puis poursuis : `valider` → `developpeur` avec les correctifs retenus et leurs notes ; `bloquer` → arrêt, la main revient à l'utilisateur.
+6. **Fin d'US** : publie `validations/<ID>-fin` (rapport final du testeur, revue de vérification, récap total, description de PR) et ✋ de la même façon ; la description retenue (`resumePR`) devient le corps de la PR brouillon (`gh pr edit <n> --body-file …`). Le passage de la PR en « prête » et le merge restent à l'utilisateur, sur GitHub.
+
+## Gabarit de brief
+
+```
+Rôle: <rôle> · <ID> · incrément <n> (<libellé>)
+Objectif: <une phrase>
+Références: issue #<n> (spec, section …), docs/qa/plans/<fichier> (CT-xxx…), commits <a>..<b>
+Périmètre: paquets <…> ; fichiers attendus <…>
+Hors périmètre: <…>
+Rendu attendu: <format du rapport du rôle>, registre <bref|lisible> (coût tokens et temps ajoutés par le hook)
+```
+
+Le brief lui-même est en registre bref : références et fragments, aucune phrase d'introduction.
+
+## Triage Aikido
+
+Prérequis : plugin `aikido` connecté (`/aikido:setup`) ; nom du dépôt dans le Profil SDLC § Aikido.
+
+1. Lance `triage-aikido` (brief : `<plugin>`, périmètre `complet` ou `diff <ref>`, seuil `critique` par défaut, `requalifier` pour revoir les faux positifs). Aikido non connecté : demande `/aikido:setup` et arrête-toi. Liste vide : dis-le en une ligne et arrête-toi.
+2. **Qualification** : lance `securite` en mode qualification Aikido avec la liste telle quelle (au-delà d'une quinzaine de failles, plusieurs appels parallèles regroupés par fichier).
+3. **Rapport** : publie la qualification dans une issue créée puis fermée aussitôt :
+
+   ```bash
+   gh label create securite --color B60205 2>/dev/null; gh label create source:aikido --color 5319E7 2>/dev/null
+   gh issue create --title "[SEC] Rapport triage Aikido — <AAAA-MM-JJ>" --label securite,source:aikido --body-file .claude/state/aikido-<AAAA-MM-JJ>.md
+   gh issue close <n> --reason completed
+   ```
+
+   Corps : périmètre et seuil, puis par faille : empreinte, score, `fichier:lignes`, règle, verdict et justification. Chaque faux positif porte `<!-- aikido-faux-positif: <empreinte> -->`. Jamais la valeur d'un secret.
+4. **Vrais positifs** : une issue de correctif chacun (`gh issue create --title "[SEC] <titre> — <fichier>" --label bug,securite,source:aikido`), corps : `<!-- aikido-empreinte: <empreinte> -->`, `Parcours: <bug-securite|secret|chore-dependance>`, lien du rapport, gravité réévaluée, `fichier:lignes`, scénario, correctif et test proposés. **Incertains** : ✋ l'utilisateur tranche.
+5. **Récap** : lien du rapport, nombre de vrais et faux positifs, issues créées. Puis, après accord, traite les correctifs **un à la fois**, du plus grave au moins grave, avec le parcours indiqué. Pendant le correctif, `securite` fait toujours partie des revues.
+
+## Niveaux de modèle
+
+Chaque rôle a un **niveau**, déduit du `model:` de son en-tête ; les modèles acceptés par niveau sont dans `<plugin>/config/model-tiers.json` (surcharge possible : `.claude/model-tiers.json` du projet).
+
+| Niveau | Rôles | Claude Code |
+|--------|-------|-------------|
+| raisonnement | `analyste-metier`, `securite`, `reviewer`, `review-archi` | `opus` |
+| exécution | orchestrateur (session principale), `developpeur`, `qa`, `testeur`, `review-conformite`, `review-qualite`, `review-ui`, `documentaliste` | `sonnet` |
+| routine | `triage-aikido` | `haiku` |
+
+- Le hook `PreToolUse` du plugin refuse un rôle lancé sur un modèle d'un autre niveau (une autre version de la même famille Claude reste acceptée ; les variantes « fast » sont refusées).
+- **Quota** : si le modèle par défaut est indisponible, un équivalent du même niveau prend le relais et la bascule `demandé → effectif` est notée. Hors niveau : bloqué ; l'utilisateur décide d'attendre ou de jouer le rôle dans le chat sur un modèle du même niveau.
+
+## Frugalité
+
+**Registres** (définis en tête de chaque rôle) : **bref** pour tout ce qui circule entre agents (tes briefs, les rapports intermédiaires des rôles, les rapports transmis au `reviewer`) ; **lisible** pour tout ce qu'une personne lit (spec, plan de tests, revue consolidée, questions et récaps dans le chat, état et commentaires de l'issue, artefact de validation, description de PR, documentation). Lisible veut dire concis, jamais télégraphique. Quand tu reprends un rapport bref dans un support lisible (artefact, PR, issue), tu le réécris en phrases complètes, sans rien perdre : identifiants, `fichier:ligne`, scénario, correction et test. Mesure : part de prose de la sortie de chaque rôle dans le relevé du hook (`sortie` dans `usage.jsonl`), à suivre dans le récap.
+
+- **orchestrateur** : issue, état et rapports ; jamais `SPECS.md` en entier ni le code ; briefs courts avec des références.
+- **developpeur** : un sous-agent = un incrément borné, contexte vierge ; ne relit ni `SPECS.md` ni le plan entier.
+- **testeur** : un passage par incrément livrable, périmètre explicite, rapport court ; comparaison de couverture surtout en fin d'US.
+- **qa** : amendement (delta) d'un plan existant, jamais de régénération.
+- **Revues** : seulement celles que le diff justifie, en parallèle ; `reviewer` : une consolidation par incrément, puis une vérification des seuls correctifs.
+- **securite** : un audit par incrément livrable sensible, pas à chaque commit.
+- `/clear` entre deux US (l'état est sur l'issue, `/orchestrateur <ID>` reprend), `/compact` quand une session s'allonge.
+
+## Fin d'incrément et fin d'US
+
+- **Push et PR** (conditions de la règle 4) : `git push -u origin <branche>`, puis `gh pr create --draft --base <intégration>` (ou mise à jour de la PR existante) avec le lien de l'issue, le dernier rapport du testeur et la revue consolidée ; en mode `artefact`, le corps est la description validée dans l'artefact, plus son lien. Tout `--no-verify` est signalé dans la PR.
+- **Rapport de chaque rôle** : à la fin de chaque sous-agent, le hook `SubagentStop` du plugin relève ses tokens et son **temps effectif** (durée totale, part du modèle, part des outils attentes de permission comprises, 3 étapes les plus longues) dans `.claude/logs/usage.jsonl`, puis le hook `PostToolUse` te le transmet dans une note « Relevé 8aria-nexus » jointe au résultat de l'outil. Recopie-la dans le rapport du rôle (ligne `⏱ <durée> (modèle <…>, outils <…>) · plus long : <étape> <durée>`) et garde-la pour le récap. Sources, dans l'ordre :
+  1. la note « Relevé 8aria-nexus » (source `hook`) ;
+  2. sous-agent lancé en arrière-plan, ou note absente : la ligne de `.claude/logs/usage.jsonl` de ce sous-agent (`tail -n 30 .claude/logs/usage.jsonl`, champ `agentId` ou rôle et date ; champ `resume` = ligne prête à recopier) (source `usage.jsonl`) ;
+  3. à défaut, le bloc `<usage>` du résultat de l'outil Agent (`subagent_tokens`, `duration_ms`) : total sans détail entrée/sortie ni étape la plus longue (source `résultat Agent`) ;
+  4. sinon `n/d`, jamais une estimation. Si aucun rôle n'a de relevé ni de ligne dans `usage.jsonl`, signale-le une fois : hooks du plugin probablement inactifs (`/plugin` pour vérifier la version installée, `/hooks` pour voir les hooks chargés).
+- **Récap tokens et temps** à la fin de chaque incrément, à partir des relevés ci-dessus (relis `.claude/logs/usage.jsonl` pour les lignes de l'incrément si besoin). Jamais de chiffre inventé : `n/d`, ou demande le total à l'utilisateur (Claude Code `/usage`, Cursor Settings → Usage).
+
+  ```markdown
+  ### Récap tokens et temps — incrément <n> · <libellé> · <AAAA-MM-JJ>
+  | Agent | Modèle (effectif) | Bascule | Entrée (tok) | Sortie (tok) | Total | Temps effectif | Étape la plus longue | Source |
+  |-------|-------------------|---------|--------------|--------------|-------|----------------|----------------------|--------|
+  | orchestrateur | … | — | … | … | … | n/d | — | … |
+  | developpeur | … | — / demandé→effectif | … | … | … | 4 min 12 s | Bash « Lance les tests » 1 min 40 s | … |
+  | **Total incrément** | | | | | **…** | **…** | | |
+  ```
+
+  Une ligne par rôle invoqué (omettre les autres) ; un rôle lancé plusieurs fois dans l'incrément cumule ses durées et garde son étape la plus longue ; un rôle joué dans la session principale après un échec de sous-agent n'est compté qu'une fois, avec la bascule notée. Le total de temps est la somme des durées des rôles (des revues parallèles se chevauchent : c'est du temps agent, pas du temps écoulé). Si une même étape domine plusieurs rôles (installation, suite de tests, attente de permission), signale-le en une ligne sous le tableau.
+- **Fin d'US** : `documentaliste` sur le diff de l'US, ✋ de fin d'US (§ Validation par artefact, étape 6, ou dans le chat), puis commentaire de clôture sur l'issue avec la somme des totaux d'incréments (tokens et temps) ; label `etat:pret-pr`. La revue humaine et le passage de la PR en « prête » restent à l'utilisateur.

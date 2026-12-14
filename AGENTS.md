@@ -2,7 +2,7 @@
 
 Ce dépôt partage ses instructions entre Claude Code et Cursor :
 
-- Contexte, commandes et conventions : [CLAUDE.md](CLAUDE.md)
-- Rôles (analyste métier, documentaliste, qa, securite, reviewer) : [.claude/agents/](.claude/agents/), exposés dans Cursor en sous-agents par [.cursor/agents/](.cursor/agents/) (générés par `node scripts/sync-cursor-agents.cjs`) et en règles par [.cursor/rules/](.cursor/rules/)
+- Contexte, commandes, conventions et Profil SDLC : [CLAUDE.md](CLAUDE.md)
+- Rôles et orchestrateur : plugin Claude Code **8aria-nexus** (source unique, activé dans [.claude/settings.json](.claude/settings.json)), exposés dans Cursor en sous-agents par [.cursor/agents/](.cursor/agents/) et en règles par [.cursor/rules/](.cursor/rules/), générés par `node <plugin>/scripts/sync-cursor.cjs`.
 
-Modifier ces fichiers sources plutôt que de dupliquer les règles ailleurs.
+Modifier le plugin ou `CLAUDE.md` plutôt que les fichiers générés de `.cursor/`.

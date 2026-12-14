@@ -1,24 +1,17 @@
 #!/usr/bin/env node
-// Hook Cursor subagentStart : bloque un rôle du projet qui démarrerait sur un modèle hors de son niveau.
-// Le niveau vient du `model:` de .claude/agents/<rôle>.md ; les modèles acceptés (modèle par défaut
-// et équivalents) sont dans .claude/model-tiers.json. Chaque démarrage est noté dans .cursor/logs/usage.jsonl.
-// Les tokens consommés ne sont visibles que dans https://cursor.com/dashboard/usage.
+// Hook Cursor subagentStart (copié dans <projet>/.cursor/hooks/ par sync-cursor.cjs) :
+// bloque un rôle qui démarrerait sur un modèle hors de son niveau, et note chaque démarrage
+// dans .cursor/logs/usage.jsonl. Les tokens ne sont visibles que dans https://cursor.com/dashboard/usage.
+// Ici, lib-agents.cjs voit .cursor/ comme racine : rôles dans .cursor/agents/, niveaux dans .cursor/config/.
 const fs = require('fs');
 const path = require('path');
+const { readAgent, readTiers, tierOf, tierAccepts, acceptedList, readStdin } = require('./lib-agents.cjs');
 
 const root = path.resolve(__dirname, '..', '..');
-const { readAgent, readTiers, tierOf, tierAccepts, acceptedList } = require(path.join(root, '.claude', 'hooks', 'lib-agents.cjs'));
-
-let input = {};
-try {
-  input = JSON.parse(fs.readFileSync(0, 'utf8') || '{}');
-} catch {
-  process.exit(0);
-}
-
+const input = readStdin();
 const role = input.subagent_type || input.subagent_name || '';
 const actual = input.subagent_model || '';
-const agent = readAgent(role, path.join(root, '.claude', 'agents'));
+const agent = readAgent(role, [path.join(root, '.cursor', 'agents')]);
 let tiers = null;
 try {
   tiers = readTiers(root);
