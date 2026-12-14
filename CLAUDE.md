@@ -161,6 +161,7 @@ Points que `securite` ajoute à sa grille générique :
 Ce dépôt utilise le plugin **8aria-nexus** (activé dans `.claude/settings.json`) : `/8aria-nexus:orchestrateur <US-xxx>` pilote une US, un bug ou une tâche technique de bout en bout (analyste → ✋ spec → qa → developpeur ↔ testeur → revues → ✋ correctifs → PR brouillon → documentaliste) ; `/8aria-nexus:orchestrateur aikido` lance un triage de sécurité. Les rôles, leurs niveaux de modèle, les hooks (garde-fou de modèle, relevé des tokens dans `.claude/logs/usage.jsonl`) et les règles de frugalité sont ceux du plugin, qui fait foi : pas de surcharge locale dans `.claude/agents/`.
 
 - Après le déploiement en préprod, un échec de `.github/workflows/e2e-preprod.yml` ouvre une issue `non-regression`, analysée par le rôle `qa`.
+- Au démarrage de chaque session, le hook `.claude/hooks/issues-ouvertes.cjs` affiche les issues GitHub ouvertes, regroupées par label `etat:*` (silencieux sans `gh` authentifié).
 - Une tâche par session : `/clear` entre deux US. La compaction automatique se déclenche à 70 % de la fenêtre (`CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` dans `.claude/settings.json`).
 
 ### Avec Cursor
