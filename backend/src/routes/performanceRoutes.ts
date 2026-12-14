@@ -214,7 +214,7 @@ router.put(
       }
 
       const profile = await GeneralAssessmentReferentialProfile.findOneAndUpdate(
-        { roleProfile },
+        { roleProfile: roleProfile as RoleProfile },
         { $set: { label: req.body.label.trim(), axes: req.body.axes, updatedBy: author(req) } },
         { new: true, upsert: true, runValidators: true }
       );

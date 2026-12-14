@@ -181,7 +181,7 @@ volumes:
   backend_logs:
 ```
 
-4. Dans **Environment variables** de la stack, ajouter les variables nécessaires (elles seront injectées dans les services via `${VAR}`). Le fichier **`env.prod.template`** à la racine du repo est une **référence** (checklist) : il n’est **pas chargé automatiquement** par Docker/Portainer ; il faut saisir les variables dans l’interface Portainer (ou dans un `.env` si vous lancez `docker compose` en ligne de commande) :
+4. Dans **Environment variables** de la stack, ajouter les variables nécessaires (elles seront injectées dans les services via `${VAR}`). Le fichier **`env.prod.example`** à la racine du repo est une **référence** (checklist, sans aucune valeur secrète ; la copie remplie `env.prod.template` reste locale et ignorée par git) : il n’est **pas chargé automatiquement** par Docker/Portainer ; il faut saisir les variables dans l’interface Portainer (ou dans un `.env` si vous lancez `docker compose` en ligne de commande) :
 
 - `MONGO_PASSWORD` (compte root `admin`, administration uniquement)
 - `MONGO_APP_USER` (défaut `jira_kpi_app`) et `MONGO_APP_PASSWORD` : utilisateur applicatif du backend, à créer dans MongoDB (voir [section 6](#6-utilisateur-mongodb-applicatif))

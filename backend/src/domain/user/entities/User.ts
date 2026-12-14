@@ -217,12 +217,11 @@ const UserSchema = new Schema<IUser>(
   }
 );
 
-UserSchema.pre('validate', function (next) {
+UserSchema.pre('validate', function () {
   if (this.isModified('email') || !this.emailHash) {
     const plain = String(safeDecrypt(this.get('email', null, { getters: false }), ''));
     if (plain) this.emailHash = emailHashOf(plain);
   }
-  next();
 });
 
 withEncryptedFields(UserSchema);

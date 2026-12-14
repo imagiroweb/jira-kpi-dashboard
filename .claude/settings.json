@@ -1,4 +1,8 @@
 {
+  "model": "sonnet",
+  "env": {
+    "CLAUDE_AUTOCOMPACT_PCT_OVERRIDE": "70"
+  },
   "hooks": {
     "SessionStart": [
       {
@@ -6,9 +10,25 @@
           {
             "type": "command",
             "command": "\"$CLAUDE_PROJECT_DIR\"/.claude/hooks/session-start.sh"
+          },
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/issues-ouvertes.cjs",
+            "timeout": 15
           }
         ]
       }
     ]
+  },
+  "extraKnownMarketplaces": {
+    "8aria": {
+      "source": {
+        "source": "github",
+        "repo": "imagiroweb/8Aria-nexus"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "8aria-nexus@8aria": true
   }
 }

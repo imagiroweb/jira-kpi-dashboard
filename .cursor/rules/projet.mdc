@@ -7,4 +7,4 @@ Les instructions du projet sont dans CLAUDE.md (source unique, partagée avec Cl
 
 @CLAUDE.md
 
-Rôles disponibles dans le chat : @analyste-metier, @documentaliste, @qa, @reviewer. Sans rôle mentionné, tu es le Dev : tu implémentes une spec validée et tu mets à jour la page concernée de docs/.
+Le workflow vient du plugin 8aria-nexus : @orchestrateur pilote une US ; les rôles (analyste-metier, qa, developpeur, testeur, review-*, securite, reviewer, documentaliste, triage-aikido) sont dans .cursor/agents/ (sous-agents, niveau de modèle imposé) et .cursor/rules/ (règles @rôle), générés par `node <plugin>/scripts/sync-cursor.cjs`.

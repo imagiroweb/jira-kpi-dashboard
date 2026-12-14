@@ -73,7 +73,7 @@ services:
       - MICROSOFT_TENANT_ID=${MICROSOFT_TENANT_ID:-}
       - MICROSOFT_AUTHORITY_TENANT=${MICROSOFT_AUTHORITY_TENANT:-}
       - MICROSOFT_REDIRECT_URI=${MICROSOFT_REDIRECT_URI:-}
-      # Organisation par défaut (créée au premier démarrage si aucune n'existe) — voir env.prod.template
+      # Organisation par défaut (créée au premier démarrage si aucune n'existe) — voir env.prod.example
       - DEFAULT_ORG_NAME=${DEFAULT_ORG_NAME:-Adoria}
       - DEFAULT_ORG_TENANT_ID=${DEFAULT_ORG_TENANT_ID:-}
       - DEFAULT_ORG_EMAIL_DOMAINS=${DEFAULT_ORG_EMAIL_DOMAINS:-}

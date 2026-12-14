@@ -3,6 +3,9 @@
 #   - chaque nuit, et à la demande
 # Secrets : E2E_USER_EMAIL, E2E_USER_PASSWORD (compte de test dédié à la préprod).
 # Variable optionnelle : E2E_BASE_URL (défaut : https://jira-kpi-preprod.imagiro.fr).
+# En cas d'échec, une seule issue ouverte par type de panne (les échecs suivants y sont commentés) :
+#   - label non-regression : les tests E2E ont échoué (régression possible) ;
+#   - label ci-infra : panne avant les tests (installation, préprod injoignable).
 name: E2E préprod
 
 on:
@@ -26,7 +29,10 @@ jobs:
   e2e:
     name: Non-régression préprod
     if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
-    runs-on: ubuntu-latest
+    # Version figée : ubuntu-latest peut basculer sur une image que Playwright ne
+    # supporte pas encore (cas des issues #82 à #84 avec ubuntu-26.04).
+    # À faire évoluer avec la version de @playwright/test (e2e/package.json).
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: ./e2e
@@ -45,11 +51,13 @@ jobs:
           cache-dependency-path: e2e/yarn.lock
 
       - name: Install
+        id: install
         run: |
           yarn install --frozen-lockfile
           npx playwright install --with-deps chromium
 
       - name: Attendre que la préprod réponde
+        id: preprod
         run: |
           for i in $(seq 1 30); do
             if curl -fsS "$E2E_BASE_URL/api/health" > /dev/null; then exit 0; fi
@@ -58,6 +66,7 @@ jobs:
           echo "La préprod ne répond pas sur $E2E_BASE_URL/api/health" && exit 1
 
       - name: Tests E2E
+        id: tests
         env:
           CI: "true"
           E2E_USER_EMAIL: ${{ secrets.E2E_USER_EMAIL }}
@@ -72,14 +81,42 @@ jobs:
           path: e2e/playwright-report
           retention-days: 14
 
-      - name: Ouvrir une issue en cas d'échec
+      - name: Ouvrir ou compléter une issue en cas d'échec
         if: failure()
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          INSTALL_OUTCOME: ${{ steps.install.outcome }}
+          PREPROD_OUTCOME: ${{ steps.preprod.outcome }}
+          TESTS_OUTCOME: ${{ steps.tests.outcome }}
         run: |
-          gh label create non-regression --color B60205 --description "Échec des tests E2E en préprod" 2>/dev/null || true
-          gh issue create \
-            --title "Non-régression préprod en échec ($(date -u +%F))" \
-            --label non-regression \
-            --body "Les tests E2E ont échoué contre $E2E_BASE_URL. Rapport et traces : $RUN_URL"
+          # Type de panne : seul un échec de l'étape « Tests E2E » est une régression possible.
+          if [ "$TESTS_OUTCOME" = "failure" ]; then
+            LABEL=non-regression
+            TITRE="Non-régression préprod en échec"
+            CAUSE="Les tests E2E ont échoué contre $E2E_BASE_URL."
+            gh label create non-regression --color B60205 --description "Échec des tests E2E en préprod" 2>/dev/null || true
+          else
+            LABEL=ci-infra
+            TITRE="E2E préprod : panne avant les tests"
+            if [ "$INSTALL_OUTCOME" = "failure" ]; then
+              CAUSE="L'étape « Install » a échoué (dépendances ou navigateurs Playwright) : les tests n'ont pas tourné."
+            elif [ "$PREPROD_OUTCOME" = "failure" ]; then
+              CAUSE="La préprod ne répond pas sur $E2E_BASE_URL/api/health : les tests n'ont pas tourné."
+            else
+              CAUSE="Une étape d'outillage a échoué avant les tests : les tests n'ont pas tourné."
+            fi
+            gh label create ci-infra --color FBCA04 --description "Panne d'outillage CI (pas une régression applicative)" 2>/dev/null || true
+          fi
+
+          # Déduplication : on complète l'issue ouverte de même type au lieu d'en créer une nouvelle.
+          EXISTANTE=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --label "$LABEL" --json number --jq '.[0].number // empty')
+          if [ -n "$EXISTANTE" ]; then
+            gh issue comment "$EXISTANTE" --repo "$GITHUB_REPOSITORY" \
+              --body "Nouvel échec le $(date -u +%F). $CAUSE Rapport et traces : $RUN_URL"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" \
+              --title "$TITRE ($(date -u +%F))" \
+              --label "$LABEL" \
+              --body "$CAUSE Rapport et traces : $RUN_URL"
+          fi
