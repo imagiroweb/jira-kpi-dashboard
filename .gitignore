@@ -88,3 +88,6 @@ e2e/test-results/
 # Journaux d'usage des agents (hooks Claude Code et Cursor)
 .claude/logs/
 .cursor/logs/
+
+# État local de l'orchestrateur 8aria-nexus (la source de vérité est le commentaire « État orchestrateur » de l'issue)
+.claude/state/
