@@ -2,6 +2,17 @@
 
 Index des pages. Chaque page suit le plan : Objectif, Parcours utilisateur, Règles métier, Données, Limites connues, Références code.
 
+## Référentiel
+
+| Document | Description |
+|---|---|
+| [../SPECS.md](../SPECS.md) | Vision, architecture, rôles, parcours et règles métier, avec renvoi vers les pages ci-dessous. |
+| [../DATA-MODEL.md](../DATA-MODEL.md) | Collections MongoDB, champs chiffrés, données personnelles, rétention, cache. |
+| [PLAN-ACTION.md](PLAN-ACTION.md) | Milestones et backlog des user stories `[US-xxx]`. |
+| [adr/](adr/) | Décisions techniques (ADR), dont [001-stack.md](adr/001-stack.md). |
+
+## Pages fonctionnelles
+
 | Page | Description | Dernière mise à jour |
 |---|---|---|
 | [utilisateurs-roles-authentification.md](utilisateurs-roles-authentification.md) | Connexion locale et Microsoft, mot de passe, rôles et pages visibles, administration, logs d'activité, RGPD. | 2026-10-23 |
