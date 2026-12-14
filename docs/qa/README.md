@@ -14,7 +14,18 @@ Les IDs de cas `CT-xxx` sont uniques dans tout le dépôt ; chaque test automati
 
 ## Non-régression préprod
 
-Workflow `.github/workflows/e2e-preprod.yml`, cible `https://jira-kpi-preprod.imagiro.fr`. Secrets GitHub requis pour les parcours connectés : `E2E_USER_EMAIL`, `E2E_USER_PASSWORD` (compte de test dédié à la préprod). Sans eux, seuls les tests publics tournent. Un échec ouvre une issue avec le label `non-regression`.
+Workflow `.github/workflows/e2e-preprod.yml`, cible `https://jira-kpi-preprod.imagiro.fr`. Secrets GitHub requis pour les parcours connectés : `E2E_USER_EMAIL`, `E2E_USER_PASSWORD` (compte de test dédié à la préprod). Sans eux, seuls les tests publics tournent.
+
+En cas d'échec, le workflow distingue deux types de panne :
+
+| Étape en échec | Label | Signification |
+|---|---|---|
+| « Tests E2E » | `non-regression` | Régression possible : l'agent **qa** analyse l'issue. |
+| « Install » ou « Attendre que la préprod réponde » | `ci-infra` | Panne d'outillage ou préprod injoignable : les tests n'ont pas tourné. |
+
+Il n'y a qu'une issue ouverte par label : si une issue du même type est déjà ouverte, le nouvel échec y est ajouté en commentaire (date, cause, lien du run) au lieu d'ouvrir une nouvelle issue. Fermer l'issue une fois la cause corrigée.
+
+Le runner est figé sur `ubuntu-24.04` (et non `ubuntu-latest`) : une nouvelle image Ubuntu non supportée par la version de Playwright de `e2e/package.json` fait échouer l'installation des navigateurs (issues #82 à #84). Monter la version du runner en même temps que `@playwright/test`.
 
 ## Plans de tests
 
