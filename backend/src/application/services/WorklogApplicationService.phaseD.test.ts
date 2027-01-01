@@ -529,8 +529,10 @@ describe('WorklogApplicationService (phase D — Jira orchestration)', () => {
   });
 
   it('getSupportBoardKPI dateRange sprint actif est borné à aujourd’hui si la fin est future', async () => {
+    // Fin de sprint toujours dans le futur (un an après aujourd'hui), pour que le test ne dépende pas de la date du jour.
+    const finFuture = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString();
     mockJiraClient.getBoardSprints.mockResolvedValue([
-      { id: 1, name: 'S', state: 'active', startDate: '2026-09-01T00:00:00.000Z', endDate: '2026-12-31T00:00:00.000Z' }
+      { id: 1, name: 'S', state: 'active', startDate: '2026-09-01T00:00:00.000Z', endDate: finFuture }
     ]);
     const kpi = await service.getSupportBoardKPI(undefined, undefined, true);
     expect(kpi.dateRange).toEqual({ from: '2026-09-01', to: getWorklogCalendarDate(new Date()) });
